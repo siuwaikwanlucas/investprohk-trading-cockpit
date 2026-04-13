@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>INVESTPROHK Trading Cockpit</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    body { background: #0f172a; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; }
+    .sidebar { background: #1e2937; }
+    .card { background: #1e2937; }
+    .green { color: #22c55e; }
+    .red { color: #ef4444; }
+    .active { border-left: 4px solid #facc15; background: #334155 !important; }
+    .nav-link:hover { background: #334155; }
+    table { border-collapse: collapse; }
+    th, td { padding: 8px 12px; text-align: center; }
+    .basket-item { transition: all 0.2s; }
+  </style>
+</head>
+<body class="flex h-screen overflow-hidden">
+
+  <!-- Sidebar -->
+  <div class="w-64 sidebar flex flex-col border-r border-slate-700">
+    <div class="p-4 border-b border-slate-700 flex items-center gap-2">
+      <span class="text-2xl">📈</span>
+      <div><span class="font-bold text-xl">INVESTPROHK</span></div>
+    </div>
+    <nav class="p-3 space-y-1">
+      <a onclick="switchPage(0)" class="nav-link flex items-center gap-3 px-4 py-3 text-yellow-400 rounded-lg cursor-pointer active"><i class="fas fa-chart-bar"></i> Overview</a>
+      <a onclick="switchPage(1)" class="nav-link flex items-center gap-3 px-4 py-3 hover:bg-slate-800 rounded-lg cursor-pointer"><i class="fas fa-layer-group"></i> Baskets</a>
+      <a onclick="switchPage(2)" class="nav-link flex items-center gap-3 px-4 py-3 hover:bg-slate-800 rounded-lg cursor-pointer"><i class="fas fa-chart-line"></i> Basket Charts</a>
+    </nav>
+    <div class="px-4 mt-2">
+      <input id="searchInput" type="text" placeholder="搜尋 Basket..." class="w-full bg-slate-800 text-sm p-3 rounded-lg border border-slate-600 focus:outline-none">
+    </div>
+    <div class="flex-1 overflow-auto px-3 py-2 text-sm" id="basket-list"></div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="flex-1 flex flex-col">
+    <div class="h-12 border-b border-slate-700 flex items-center px-6 justify-between bg-slate-900">
+      <div class="flex items-center gap-8">
+        <div class="flex items-center gap-2">
+          <div class="w-3 h-3 bg-green-400 rounded-full animate-pulse"></div>
+          <span class="text-sm">Market Open • Mon, Apr 13 2026</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-4">
+        <span class="text-sm text-slate-400">siuwaikwanlucas@gmail.com</span>
+        <button onclick="alert('已登出（模擬）')" class="text-sm px-4 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg">Sign out</button>
+      </div>
+    </div>
+    <div id="page-content" class="flex-1 p-6 overflow-auto"></div>
+  </div>
+
+  <script src="baskets-data.js"></script>
+  <script>
+    let currentPage = 0;
+    let selectedBasket = null;
+    const FMP_API_KEY = 'kgfzZjIahXVwEakfuaVwdKiOk2aLrvpT';
+
+    function populateBaskets() {
+      const container = document.getElementById('basket-list');
+      container.innerHTML = '';
+      Object.keys(window.basketData || {}).forEach(name => {
+        const div = document.createElement('div');
+        div.className = 'basket-item px-4 py-2 hover:bg-slate-800 rounded-lg cursor-pointer flex items-center gap-2 text-sm';
+        div.innerHTML = `<span style="color:#22c55e;font-size:18px">●</span> ${name}`;
+        div.onclick = () => { selectedBasket = name; switchPage(2); };
+        container.appendChild(div);
+      });
+    }
+
+    async function fetchQuotes(symbols) {
+      const url = `https://financialmodelingprep.com/api/v3/quote/${symbols}?apikey=${FMP_API_KEY}`;
+      const res = await fetch(url);
+      return await res.json();
+    }
+
+    async function updateMarketOverview() {
+      try {
+        const quotes = await fetchQuotes('SPY,QQQ,IWM,ARKK,QQQE,VIX');
+        const priceMap = {};
+        quotes.forEach(q => priceMap[q.symbol] = q);
+        document.querySelectorAll('.card').forEach(card => {
+          const symbolSpan = card.querySelector('span.font-mono');
+          if (!symbolSpan) return;
+          const symbol = symbolSpan.textContent.trim();
+          const quote = priceMap[symbol];
+          if (quote) {
+            const priceEl = card.querySelector('.text-2xl');
+            priceEl.innerHTML = `$${parseFloat(quote.price).toFixed(2)} <span class="${quote.change >= 0 ? 'green' : 'red'}">${quote.change >= 0 ? '+' : ''}${quote.changesPercentage.toFixed(2)}%</span>`;
+          }
+        });
+      } catch (e) { console.error(e); }
+    }
+
+    function createSparkline(canvasId, color, data) {
+      new Chart(document.getElementById(canvasId), {
+        type: 'line',
+        data: { labels: Array(data.length).fill(''), datasets: [{ data: data, borderColor: color, borderWidth: 2, tension: 0.4, pointRadius: 0 }] },
+        options: { plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false } } }
+      });
+    }
+
+    function switchPage(page) {
+      currentPage = page;
+      document.querySelectorAll('.nav-link').forEach((link, i) => {
+        if (i === page) link.classList.add('active');
+        else link.classList.remove('active');
+      });
+      renderPage(page);
+    }
+
+    function renderPage(page) {
+      const content = document.getElementById('page-content');
+      
+      if (page === 0) {
+        content.innerHTML = `
+          <h1 class="text-3xl font-bold mb-1">Market Overview</h1>
+          <p class="text-slate-400 text-sm mb-6">Updated once per trading day, approximately one hour after the close.</p>
+          <div class="grid grid-cols-3 gap-4 mb-8">
+            <div class="card p-4 rounded-2xl"><div class="flex justify-between"><span class="font-mono text-xl">SPY</span><span class="text-2xl">$679.46 <span class="red">-0.07%</span></span></div><canvas id="spyChart" class="h-20 mt-2"></canvas></div>
+            <div class="card p-4 rounded-2xl"><div class="flex justify-between"><span class="font-mono text-xl">QQQ</span><span class="text-2xl">$611.07 <span class="green">+0.14%</span></span></div><canvas id="qqqChart" class="h-20 mt-2"></canvas></div>
+            <div class="card p-4 rounded-2xl"><div class="flex justify-between"><span class="font-mono text-xl">IWM</span><span class="text-2xl">$261.30 <span class="red">-0.25%</span></span></div><canvas id="iwmChart" class="h-20 mt-2"></canvas></div>
+            <div class="card p-4 rounded-2xl"><div class="flex justify-between"><span class="font-mono text-xl">ARKK</span><span class="text-2xl">$69.29 <span class="green">+0.54%</span></span></div><canvas id="arkkChart" class="h-20 mt-2"></canvas></div>
+            <div class="card p-4 rounded-2xl"><div class="flex justify-between"><span class="font-mono text-xl">QQQE</span><span class="text-2xl">$101.12 <span class="red">-0.61%</span></span></div><canvas id="qqqeChart" class="h-20 mt-2"></canvas></div>
+            <div class="card p-4 rounded-2xl"><div class="flex justify-between"><span class="font-mono text-xl">VIX</span><span class="text-2xl">$19.31 <span class="red">-0.92%</span></span></div><canvas id="vixChart" class="h-20 mt-2"></canvas></div>
+          </div>
+          <div class="grid grid-cols-12 gap-4">
+            <div class="col-span-9 card p-6 rounded-3xl"><h2 class="text-lg mb-4">Indexes</h2><canvas id="indexChart" class="h-96"></canvas></div>
+            <div class="col-span-3 card p-6 rounded-3xl flex flex-col justify-between"><h3 class="text-sm text-slate-400 mb-4">MOVING AVERAGES</h3><div class="space-y-6"><div class="flex justify-between"><span>10 SMA</span><span class="green">↑ 108.00</span></div><div class="flex justify-between"><span>21 EMA</span><span class="green">↑ 104.00</span></div><div class="flex justify-between"><span>50 SMA</span><span class="red">↓ 100.00</span></div><div class="flex justify-between"><span>200 SMA</span><span class="red">↓ 96.00</span></div></div></div>
+          </div>
+        `;
+        setTimeout(() => {
+          createSparkline('spyChart', '#22c55e', [680,679,681,678,677,680,679,682,680,679]);
+          createSparkline('qqqChart', '#22c55e', [610,612,611,613,610,611,612,611,610,612]);
+          createSparkline('iwmChart', '#ef4444', [262,261,263,260,261,262,261,260,262,261]);
+          createSparkline('arkkChart', '#22c55e', [68,69,69.5,69,69.8,69.2,69.3,69.5,69,69.8]);
+          createSparkline('qqqeChart', '#ef4444', [102,101,101.5,101,100.5,101.2,101,100.8,101.1,101]);
+          createSparkline('vixChart', '#ef4444', [20,19.5,19.8,19.3,19.5,19.8,19.3,19.5,19.8,19.3]);
+          new Chart(document.getElementById('indexChart'), { type: 'line', data: { labels: Array(30).fill(''), datasets: [{ label: 'QQQE', data: [102,103,104,105,104,103,106,107,105,104], borderColor: '#a5b4fc', tension: 0.2 }, { label: 'ARKK', data: [68,69,70,71,69,68,70,72,71,70], borderColor: '#f87171', tension: 0.2 }] }, options: { plugins: { legend: { position: 'top' } }, scales: { x: { grid: { color: '#334155' } }, y: { grid: { color: '#334155' } } } } });
+          updateMarketOverview();
+        }, 300);
+      } 
+      else if (page === 1) { // Baskets 頁面（已移除 ADR% 欄位）
+        content.innerHTML = `
+          <h1 class="text-3xl font-bold mb-1">Baskets</h1>
+          <p class="text-slate-400 text-sm mb-6">MOMENTUM, PERFORMANCE & MA DATA ACROSS ALL BASKETS.<br>Update frequency: once per trading day, ~1h after market close • Last update: April 10, 2026</p>
+          
+          <div class="card p-6 rounded-3xl mb-8 overflow-auto">
+            <table class="w-full text-sm min-w-[1200px]">
+              <thead class="text-slate-400 border-b border-slate-600">
+                <tr><th class="text-left">SECTOR</th><th>BREADTH<br>% BULL</th><th>10SMA</th><th>21EMA</th><th>50SMA</th><th>200SMA</th><th>1D ↑</th><th>1W ↑</th><th>1M ↑</th><th>3M ↑</th><th>6M ↑</th></tr>
+              </thead>
+              <tbody class="text-center">
+                <tr class="border-b border-slate-600"><td class="text-left font-medium">Overall (82)</td><td class="green">70%</td><td class="green">78%</td><td class="red">61%</td><td class="red">48%</td><td class="red">51%</td><td>50%</td><td class="green">70%</td><td>50%</td><td>44%</td><td class="green">50%</td></tr>
+                <tr class="border-b border-slate-600"><td class="text-left text-yellow-400 font-medium">Growth (37)</td><td class="green">62%</td><td class="green">86%</td><td class="red">57%</td><td class="green">46%</td><td class="red">35%</td><td class="green">59%</td><td class="green">84%</td><td>43%</td><td>38%</td><td class="red">32%</td></tr>
+                <tr class="border-b border-slate-600"><td class="text-left text-orange-400 font-medium">Commodities (18)</td><td class="green">78%</td><td class="red">50%</td><td class="red">50%</td><td class="green">61%</td><td class="green">83%</td><td class="green">61%</td><td class="red">33%</td><td class="green">61%</td><td class="green">67%</td><td class="green">78%</td></tr>
+                <tr class="border-b border-slate-600"><td class="text-left text-red-400 font-medium">Defensive (10)</td><td class="green">70%</td><td class="green">80%</td><td class="red">70%</td><td class="green">60%</td><td class="green">70%</td><td>40%</td><td class="green">70%</td><td class="green">70%</td><td class="green">70%</td><td class="green">70%</td></tr>
+                <tr class="border-b border-slate-600"><td class="text-left text-blue-400 font-medium">Healthcare (7)</td><td class="green">57%</td><td class="green">86%</td><td class="red">57%</td><td class="red">29%</td><td class="red">43%</td><td>29%</td><td class="green">57%</td><td>14%</td><td>14%</td><td class="green">43%</td></tr>
+                <tr><td class="text-left text-purple-400 font-medium">Interest Sensitive (9)</td><td class="green">89%</td><td class="green">89%</td><td class="green">89%</td><td class="red">33%</td><td class="red">44%</td><td>22%</td><td class="green">89%</td><td class="green">67%</td><td>22%</td><td class="green">56%</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="grid grid-cols-2 gap-6 mb-8">
+            <div class="card p-6 rounded-3xl"><h3 class="text-green-400 flex items-center gap-2 mb-4"><span>▲</span> RECLAIMED</h3><div class="text-sm space-y-3">10 SMA: China Ev, Drones<br>21 EMA: China Ev, Meme, Lithium, AI Drug Development<br>50 SMA: China Ev</div></div>
+            <div class="card p-6 rounded-3xl"><h3 class="text-red-400 flex items-center gap-2 mb-4"><span>▼</span> LOST</h3><div class="text-sm space-y-3">10 SMA: Edge Cloud, Agribusiness, Telehealth, Insurance Brokers<br>21 EMA: 3D Printing, Arkk, Edge Cloud, Gambling, Internet B2c, Fertilizers, Oil And Gas Midstream, Specialty Retail, Insurance Brokers<br>50 SMA: Genomics, Regional Bank<br>200 SMA: Specialty Retail, Glp1, Regional Bank</div></div>
+          </div>
+
+          <div class="card p-6 rounded-3xl">
+            <h3 class="text-lg mb-4">BASKETS</h3>
+            <div class="overflow-auto max-h-[400px]">
+              <table class="w-full text-sm">
+                <thead><tr class="text-slate-400">
+                  <th class="text-left">BASKETS</th>
+                  <th>1D</th><th>1W</th><th>1M</th><th>3M</th>
+                  <th>10MA</th><th>21EMA</th><th>50MA</th><th>200MA</th>
+                  <th>DAILY</th><th>WEEKLY</th>
+                </tr></thead>
+                <tbody id="basket-performance"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card p-6 rounded-3xl mt-8">
+            <h3 class="text-sm mb-3">% BULLISH BASKETS — LAST 50 SESSIONS</h3>
+            <canvas id="bullishChart" class="h-64 w-full"></canvas>
+          </div>
+        `;
+        setTimeout(() => {
+          const tbody = document.getElementById('basket-performance');
+          Object.keys(window.basketData || {}).forEach(name => {
+            const row = document.createElement('tr');
+            row.className = 'border-b border-slate-600 hover:bg-slate-800';
+            row.innerHTML = `
+              <td class="text-left font-medium">${name}</td>
+              <td class="green">2.1%</td>
+              <td class="green">8.4%</td>
+              <td class="green">15.3%</td>
+              <td class="green">32.7%</td>
+              <td class="green">▲</td><td class="green">▲</td><td class="green">▲</td><td class="red">▼</td>
+              <td class="text-2xl">●</td><td class="text-2xl">●</td>
+            `;
+            tbody.appendChild(row);
+          });
+          new Chart(document.getElementById('bullishChart'), {
+            type: 'line',
+            data: { labels: Array(50).fill(''), datasets: [{ label: 'All', data: [95,98,92,85,78,82,88,90,85,80,75,70,68,72,78,82,85,88,92,95,98,97,94,90,88,85,80,75,70,65,60,55,50,45,40,45,50,55,60,65,70,75,80,85,90,95,98,99,97,95], borderColor: '#a5b4fc', tension: 0.3 }] },
+            options: { plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 100, grid: { color: '#334155' } }, x: { display: false } } }
+          });
+        }, 200);
+      } 
+      else if (page === 2) {
+        if (!selectedBasket) { content.innerHTML = `<h1 class="text-3xl font-bold">請從左側選擇一個 Basket</h1>`; return; }
+        const symbols = window.basketData[selectedBasket] || [];
+        content.innerHTML = `
+          <h1 class="text-3xl font-bold mb-1">${selectedBasket} Basket Charts</h1>
+          <p class="text-slate-400 text-sm mb-4">WEEKLY AND DAILY • ${symbols.length} components</p>
+          <div class="flex gap-2 mb-6 flex-wrap">${symbols.map(s => `<span class="bg-slate-700 text-xs px-3 py-1 rounded-full">${s}</span>`).join('')}</div>
+          <div class="grid grid-cols-2 gap-6">
+            <div class="card p-4 rounded-3xl"><h3 class="mb-3 text-lg">WEEKLY</h3><canvas id="weeklyChart" class="h-96"></canvas></div>
+            <div class="card p-4 rounded-3xl"><h3 class="mb-3 text-lg">DAILY</h3><canvas id="dailyChart" class="h-96"></canvas></div>
+          </div>
+        `;
+      }
+    }
+
+    window.onload = () => {
+      populateBaskets();
+      renderPage(0);
+      document.getElementById('searchInput').addEventListener('input', function() {
+        const term = this.value.toLowerCase();
+        const items = document.querySelectorAll('#basket-list > div');
+        items.forEach(item => item.style.display = item.textContent.toLowerCase().includes(term) ? 'flex' : 'none');
+      });
+    };
+  </script>
+</body>
+</html>
